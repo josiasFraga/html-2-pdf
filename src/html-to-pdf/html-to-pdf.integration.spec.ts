@@ -130,6 +130,40 @@ describe('Native PDF rendering compatibility', () => {
     } finally { await native.close(); }
   });
 
+  it('renders controlled template preview sheets as exact A4 pages with third-page numbering', async () => {
+    const page = (number: number, content: string) =>
+      `<section class="page" aria-label="Pagina ${number}" style="width:210mm;height:297mm">${content}<span class="watermark">PREVIEW · SAMPLE DATA</span></section>`;
+    const numberBlock = '<div class="block text" style="left:10mm;top:270mm;width:30mm;height:10mm;font-family:Arial;font-size:12pt;color:#000000;text-align:left">1</div>';
+    const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+      @page{size:A4 portrait;margin:0}
+      *{box-sizing:border-box}
+      html,body{margin:0;padding:0}
+      body{font-family:Arial,sans-serif}
+      .page{position:relative;overflow:hidden;page-break-after:always;break-after:page;background:#fff}
+      .page:last-child{page-break-after:auto;break-after:auto}
+      .block{position:absolute;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
+      .text{line-height:1.2}
+      .photo{display:grid;place-items:center;border:1px dashed #64748b;background:#f1f5f9;color:#475569;font:10pt Arial,sans-serif;text-align:center}
+      .qr{display:grid;place-items:center;border:2px dashed #334155;background:#f8fafc;color:#334155;font:8pt Arial,sans-serif;text-align:center}
+    </style></head><body>
+      ${page(1, '<div class="block text" style="left:10mm;top:10mm;width:100mm;height:20mm;font:14pt Arial;color:#000;text-align:left">&lt;script&gt;literal&lt;/script&gt;</div>')}
+      ${page(2, '<div class="block photo" style="left:10mm;top:10mm;width:50mm;height:30mm">Espaco reservado para foto</div>')}
+      ${page(3, `${numberBlock}<div class="block qr" style="left:10mm;top:100mm;width:25mm;height:25mm">QR da emissao<br>pre-visualizacao</div>`)}
+    </body></html>`;
+    const result = await render(html, { format: 'A4', orientation: 'portrait', marginMm: 0 }, { header: '', footer: '' });
+    expect(result.pdf.getPageCount()).toBe(3);
+    for (const pdfPage of result.pdf.getPages()) {
+      expect(Math.abs(pdfPage.getWidth() - 210 * 72 / 25.4)).toBeLessThan(1);
+      expect(Math.abs(pdfPage.getHeight() - 297 * 72 / 25.4)).toBeLessThan(1);
+    }
+    const text = result.pdf.getPages().map((pdfPage) => textRuns(pdfPage).map((run) => run.text).join(''));
+    expect(text[0]).toContain('<script>literal</script>');
+    expect(text[1]).toContain('Espaco reservado para foto');
+    expect(text[2]).toContain('QR da emissao');
+    expect(text[2]).toContain('1');
+    expect(text.every((value) => value.includes('PREVIEW · SAMPLE DATA'))).toBe(true);
+  }, 30000);
+
   it.each([
     { options: {}, width: 210, height: 297 },
     { options: { format: 'A4', orientation: 'landscape' }, width: 297, height: 210 },

@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { timingSafeEqual } from 'node:crypto';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import type {
   ErrorRequestHandler,
@@ -29,7 +30,15 @@ function boundedInteger(
 }
 
 export function pdfConcurrency(env: NodeJS.ProcessEnv = process.env) {
-  return boundedInteger(env, 'PDF_MAX_CONCURRENT_REQUESTS', 2, 1, 8);
+  return boundedInteger(env, 'PDF_MAX_CONCURRENT_REQUESTS', 1, 1, 8);
+}
+
+export function pdfQueueSize(env: NodeJS.ProcessEnv = process.env) {
+  return boundedInteger(env, 'PDF_MAX_QUEUED_REQUESTS', 5, 0, 100);
+}
+
+export function pdfQueueTimeout(env: NodeJS.ProcessEnv = process.env) {
+  return boundedInteger(env, 'PDF_QUEUE_TIMEOUT_MS', 30_000, 1_000, 300_000);
 }
 
 export function configureHttp(
@@ -44,14 +53,31 @@ export function configureHttp(
     100 * 1024 * 1024,
   );
   const concurrency = pdfConcurrency(env);
+  const queueSize = pdfQueueSize(env);
+  const queueTimeout = pdfQueueTimeout(env);
+  const admissionLimit = concurrency + queueSize;
+  const serviceToken = env.PDF_SERVICE_TOKEN?.trim();
+  if (serviceToken !== undefined && serviceToken.length < 32) {
+    throw new Error('PDF_SERVICE_TOKEN must contain at least 32 characters.');
+  }
   const logger = new Logger('PdfHttp');
-  let active = 0;
+  let admitted = 0;
 
   app.use('/html-to-pdf', (req: Request, res: Response, next: NextFunction) => {
     if (req.method !== 'POST') return next();
-    if (active >= concurrency) {
+    if (serviceToken !== undefined) {
+      const supplied = req.get('authorization')?.match(/^Bearer (.+)$/)?.[1] ?? '';
+      const expectedBytes = Buffer.from(serviceToken);
+      const suppliedBytes = Buffer.from(supplied);
+      if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) {
+        logger.warn('PDF request rejected: service authentication failed.');
+        res.status(401).json({ statusCode: 401, message: 'Autenticacao de servico invalida.' });
+        return;
+      }
+    }
+    if (admitted >= admissionLimit) {
       res.setHeader('Retry-After', '5');
-      logger.warn('PDF request rejected: concurrent request limit reached.');
+      logger.warn('PDF request rejected: active and queued request limit reached.');
       res.status(503).json({
         statusCode: 503,
         message: 'Servico PDF ocupado. Tente novamente em alguns segundos.',
@@ -59,12 +85,12 @@ export function configureHttp(
       return;
     }
 
-    active++;
+    admitted++;
     let released = false;
     const release = () => {
       if (released) return;
       released = true;
-      active--;
+      admitted--;
     };
     res.once('finish', release);
     res.once('close', release);
@@ -112,6 +138,6 @@ export function configureHttp(
   };
   app.use(parserErrors);
   logger.log(
-    `JSON limit: ${maxBytes} bytes; concurrent PDF requests: ${concurrency}.`,
+    `JSON limit: ${maxBytes} bytes; PDF renders: ${concurrency} concurrent, ${queueSize} queued, ${queueTimeout} ms queue timeout.`,
   );
 }

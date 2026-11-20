@@ -71,7 +71,9 @@ O servidor e a entrada Lambda compartilham a configuracao HTTP:
 | Variavel de ambiente | Padrao | Valores aceitos |
 |---|---|---|
 | `PDF_MAX_REQUEST_BYTES` | `20971520` (20 MiB) | 1024 a 104857600 bytes (100 MiB) |
-| `PDF_MAX_CONCURRENT_REQUESTS` | `2` | inteiros de 1 a 8 |
+| `PDF_MAX_CONCURRENT_REQUESTS` | `1` | inteiros de 1 a 8 |
+| `PDF_MAX_QUEUED_REQUESTS` | `5` | inteiros de 0 a 100 |
+| `PDF_QUEUE_TIMEOUT_MS` | `30000` (30 s) | 1000 a 300000 ms |
 
 O teto e do JSON completo em bytes UTF-8 (HTML, fontes, imagens base64,
 cabecalho e rodape), nao apenas da quantidade de cartazes. Substitui o limite
@@ -83,11 +85,22 @@ arquivos `.env`.
 
 Requisicoes comprimidas sao rejeitadas com 415 para evitar expansao
 descontrolada. JSON invalido retorna 400. Os erros de parsing nao incluem o
-HTML recebido nos logs. O limite de requisicoes simultaneas e aplicado antes
-do parsing; excesso retorna 503 com `Retry-After: 5`, sem fila ilimitada.
-Ha tambem um limite de renderizacoes ativas: desconectar o cliente nao libera
-uma vaga Chromium enquanto a conversao anterior ainda estiver executando.
-O browser e compartilhado e a inicializacao concorrente usa um unico launch.
+HTML recebido nos logs. Por padrao, uma renderizacao usa o Chromium por vez;
+ate cinco requisicoes aguardam em FIFO, com espera maxima de 30 segundos.
+Excesso de fila ou espera retorna 503 com `Retry-After: 5`; a admissao HTTP
+tambem limita o total de requisicoes ativas e em espera antes do parsing.
+Desconectar o cliente nao libera uma vaga Chromium enquanto a conversao
+anterior ainda estiver executando. O browser e compartilhado e a inicializacao
+concorrente usa um unico launch. O servico verifica a conexao antes de
+reutiliza-lo, invalida a referencia no evento `disconnected` e tenta recriar o
+Chromium uma vez se a desconexao ocorrer ao abrir uma pagina. Uma renderizacao
+cujo processamento ja comecou nao e repetida, para evitar executar novamente
+HTML ou requisicoes externas. As paginas sao fechadas ao final mesmo em caso de
+falha; a desconexao nao exige reiniciar o PM2. Logs de operacao registram
+desconexoes/reinicializacoes do Chromium, duracao/falhas de renderizacao e
+memoria do processo (RSS, heap e memoria externa). O Puppeteer 24 ja inclui
+`--disable-dev-shm-usage` nos argumentos padrao do Chromium, reduzindo a
+dependencia de `/dev/shm` em Linux.
 O servidor HTTP local limita o recebimento do corpo a 60 segundos e dos
 headers a 30 segundos. Esses prazos nao sao um timeout total de conversao.
 
@@ -107,6 +120,13 @@ de saida e controle de acesso. Nenhuma dessas permissoes foi ampliada.
 Na Lambda, limites menores do API Gateway/Lambda prevalecem; o teto local
 nao remove limites do provedor. Concorrencia e por processo/instancia:
 dimensione o total considerando workers e replicas.
+
+Opcionalmente, configure `PDF_SERVICE_TOKEN` para exigir `Authorization: Bearer
+<token>` no endpoint antes de reservar uma vaga de renderizacao ou processar o
+JSON. Use segredo aleatorio com ao menos 32 caracteres, compartilhe-o somente
+com backends autorizados e mantenha-o fora do codigo/logs. Na previa Checklog,
+use o mesmo valor em `HTML2PDF_TOKEN`. HTTPS continua obrigatorio na URL do
+servico em producao.
 
 ### Request body
 

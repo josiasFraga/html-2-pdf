@@ -18,9 +18,11 @@ describe('PDF HTTP limits', () => {
     app = module.createNestApplication<NestExpressApplication>({
       bodyParser: false,
     });
+
     configureHttp(app, {
       PDF_MAX_REQUEST_BYTES: String(limit),
       PDF_MAX_CONCURRENT_REQUESTS: '1',
+      PDF_MAX_QUEUED_REQUESTS: '1',
     });
     await app.init();
   });
@@ -79,35 +81,48 @@ describe('PDF HTTP limits', () => {
       .expect(400);
     expect(JSON.stringify(response.body)).not.toContain('private');
     expect(render).not.toHaveBeenCalled();
+    await request(app.getHttpServer())
+      .post('/html-to-pdf')
+      .send({ html: '<p>valid after malformed JSON</p>' })
+      .expect(201);
+    expect(render).toHaveBeenCalledTimes(1);
   });
-  it('rejects excess work without a queue and accepts requests after completion', async () => {
-    let finish!: (buffer: Buffer) => void;
-    let started!: () => void;
-    const ready = new Promise<void>((resolve) => {
-      started = resolve;
-    });
+  it('admits only the configured active-plus-queued HTTP requests and releases capacity', async () => {
+    let finishFirst!: (buffer: Buffer) => void;
+    let finishSecond!: (buffer: Buffer) => void;
+    let startedFirst!: () => void;
+    let startedSecond!: () => void;
+    const firstReady = new Promise<void>((resolve) => { startedFirst = resolve; });
+    const secondReady = new Promise<void>((resolve) => { startedSecond = resolve; });
     render.mockImplementationOnce(() => {
-      started();
-      return new Promise<Buffer>((resolve) => {
-        finish = resolve;
-      });
+      startedFirst();
+      return new Promise<Buffer>((resolve) => { finishFirst = resolve; });
+    }).mockImplementationOnce(() => {
+      startedSecond();
+      return new Promise<Buffer>((resolve) => { finishSecond = resolve; });
     });
     const first = request(app.getHttpServer())
       .post('/html-to-pdf')
       .send({ html: 'first' })
       .then((res) => res);
-    await ready;
+    await firstReady;
+    const second = request(app.getHttpServer())
+      .post('/html-to-pdf')
+      .send({ html: 'second' })
+      .then((res) => res);
+    await secondReady;
     try {
       await request(app.getHttpServer())
-        .post('/html-to-pdf')
-        .send({ html: 'second' })
+        .post('/html-to-pdf').send({ html: 'overflow' })
         .expect(503)
         .expect('Retry-After', '5');
-      expect(render).toHaveBeenCalledTimes(1);
+      expect(render).toHaveBeenCalledTimes(2);
     } finally {
-      finish(Buffer.from('%PDF-1.7\n'));
+      finishFirst(Buffer.from('%PDF-1.7\n'));
+      finishSecond(Buffer.from('%PDF-1.7\n'));
     }
     expect((await first).status).toBe(201);
+    expect((await second).status).toBe(201);
     await request(app.getHttpServer())
       .post('/html-to-pdf')
       .send({ html: 'third' })
@@ -118,7 +133,43 @@ describe('PDF HTTP limits', () => {
     { PDF_MAX_REQUEST_BYTES: 'unlimited' },
     { PDF_MAX_REQUEST_BYTES: String(101 * 1024 * 1024) },
     { PDF_MAX_CONCURRENT_REQUESTS: '9' },
+    { PDF_MAX_QUEUED_REQUESTS: '101' },
+    { PDF_QUEUE_TIMEOUT_MS: '999' },
   ])('refuses unsafe configuration %j', (env) => {
     expect(() => configureHttp(app, env)).toThrow('must be an integer');
+  });
+});
+
+describe('PDF service authentication', () => {
+  let app: NestExpressApplication;
+  const render = jest.fn();
+  const token = 'service-token-with-at-least-32-characters';
+  beforeEach(async () => {
+    render.mockReset().mockResolvedValue(Buffer.from('%PDF-1.7\n'));
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(HtmlToPdfService)
+      .useValue({ htmlToPdf: render })
+      .compile();
+    app = module.createNestApplication<NestExpressApplication>({ bodyParser: false });
+    configureHttp(app, { PDF_SERVICE_TOKEN: token });
+    await app.init();
+  });
+  afterEach(async () => { await app.close(); });
+
+  it('requires the configured bearer token before parsing or rendering', async () => {
+    const auth = ['Bearer', token].join(' ');
+    await request(app.getHttpServer()).post('/html-to-pdf').send({ html: '<p>no auth</p>' }).expect(401);
+    await request(app.getHttpServer()).post('/html-to-pdf')
+      .set('Authorization', ['Bearer', 'wrong-token-with-at-least-32-characters'].join(' '))
+      .send({ html: '<p>no auth</p>' }).expect(401);
+    expect(render).not.toHaveBeenCalled();
+    await request(app.getHttpServer()).post('/html-to-pdf')
+      .set('Authorization', auth)
+      .send({ html: '<p>authorized</p>' }).expect(201);
+    expect(render).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects short service tokens during startup configuration', () => {
+    expect(() => configureHttp(app, { PDF_SERVICE_TOKEN: 'short' })).toThrow('at least 32 characters');
   });
 });
