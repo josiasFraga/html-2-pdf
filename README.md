@@ -38,6 +38,9 @@ $ npm install
 # development
 $ npm run start
 
+# use a custom port (defaults to 3000; PORT is also supported)
+$ npm start -- --port 3003
+
 # watch mode
 $ npm run start:dev
 
