@@ -73,16 +73,16 @@ O servidor e a entrada Lambda compartilham a configuracao HTTP:
 
 | Variavel de ambiente | Padrao | Valores aceitos |
 |---|---|---|
-| `PDF_MAX_REQUEST_BYTES` | `20971520` (20 MiB) | 1024 a 104857600 bytes (100 MiB) |
+| `PDF_MAX_REQUEST_BYTES` | `unlimited` (sem limite de tamanho) | `unlimited` ou 1024 a 104857600 bytes (100 MiB) |
 | `PDF_MAX_CONCURRENT_REQUESTS` | `1` | inteiros de 1 a 8 |
 | `PDF_MAX_QUEUED_REQUESTS` | `5` | inteiros de 0 a 100 |
 | `PDF_QUEUE_TIMEOUT_MS` | `30000` (30 s) | 1000 a 300000 ms |
 
 O teto e do JSON completo em bytes UTF-8 (HTML, fontes, imagens base64,
-cabecalho e rodape), nao apenas da quantidade de cartazes. Substitui o limite
-padrao de 100 KiB do parser Nest/Express. O valor exato do teto e aceito;
-acima dele retorna HTTP 413 antes de abrir uma pagina Chromium. Configuracao
-invalida impede a inicializacao, sem aceitar limites ilimitados. Defina as
+cabecalho e rodape), nao apenas da quantidade de cartazes. Por padrao nao ha
+teto no parser; quando configurado um limite numerico, seu valor exato e aceito
+e acima dele retorna HTTP 413 antes de abrir uma pagina Chromium. Configuracao
+invalida impede a inicializacao. Defina as
 variaveis no ambiente do processo/PM2 e reinicie; nao ha carga automatica de
 arquivos `.env`.
 
@@ -110,7 +110,9 @@ headers a 30 segundos. Esses prazos nao sao um timeout total de conversao.
 O Cartazes continua enviando lotes de ate 100 registros e reunindo os PDFs
 por papel/orientacao. Aumentar a selecao nao exige uma unica requisicao
 gigante. Mesmo um lote pode ultrapassar o teto se repetir muitas imagens:
-nesse caso, reduza-o ou ajuste o limite apos medir memoria. O backend traduz
+nesse caso, reduza-o ou ajuste o limite configurado apos medir memoria. Sem
+limite, requisicoes grandes podem esgotar a memoria e interromper o servico.
+O backend traduz
 413/503 em mensagens claras para o operador.
 
 **Operacao segura:** mantenha este servico em rede privada, acessivel apenas

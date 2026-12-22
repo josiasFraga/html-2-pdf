@@ -130,13 +130,39 @@ describe('PDF HTTP limits', () => {
   });
   it.each([
     { PDF_MAX_REQUEST_BYTES: '0' },
-    { PDF_MAX_REQUEST_BYTES: 'unlimited' },
     { PDF_MAX_REQUEST_BYTES: String(101 * 1024 * 1024) },
     { PDF_MAX_CONCURRENT_REQUESTS: '9' },
     { PDF_MAX_QUEUED_REQUESTS: '101' },
     { PDF_QUEUE_TIMEOUT_MS: '999' },
   ])('refuses unsafe configuration %j', (env) => {
     expect(() => configureHttp(app, env)).toThrow('must be an integer');
+  });
+});
+
+describe('PDF HTTP without a size limit', () => {
+  let app: NestExpressApplication;
+  const render = jest.fn();
+  afterEach(async () => {
+    if (app) await app.close();
+  });
+
+  it.each([
+    ['default', {}],
+    ['explicit', { PDF_MAX_REQUEST_BYTES: 'unlimited' }],
+  ])('accepts a request above the former 20 MiB limit with %s configuration', async (_label, env) => {
+    render.mockReset().mockResolvedValue(Buffer.from('%PDF-1.7\n'));
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(HtmlToPdfService)
+      .useValue({ htmlToPdf: render })
+      .compile();
+    app = module.createNestApplication<NestExpressApplication>({ bodyParser: false });
+    configureHttp(app, env);
+    await app.init();
+    await request(app.getHttpServer())
+      .post('/html-to-pdf')
+      .send({ html: 'a'.repeat(20 * 1024 * 1024 + 1) })
+      .expect(201);
+    expect(render).toHaveBeenCalledTimes(1);
   });
 });
 

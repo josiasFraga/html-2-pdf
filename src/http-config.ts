@@ -45,13 +45,10 @@ export function configureHttp(
   app: NestExpressApplication,
   env: NodeJS.ProcessEnv = process.env,
 ) {
-  const maxBytes = boundedInteger(
-    env,
-    'PDF_MAX_REQUEST_BYTES',
-    20 * 1024 * 1024,
-    1024,
-    100 * 1024 * 1024,
-  );
+  const maxBytes =
+    env.PDF_MAX_REQUEST_BYTES === undefined || env.PDF_MAX_REQUEST_BYTES === 'unlimited'
+      ? Infinity
+      : boundedInteger(env, 'PDF_MAX_REQUEST_BYTES', Infinity, 1024, 100 * 1024 * 1024);
   const concurrency = pdfConcurrency(env);
   const queueSize = pdfQueueSize(env);
   const queueTimeout = pdfQueueTimeout(env);
@@ -138,6 +135,6 @@ export function configureHttp(
   };
   app.use(parserErrors);
   logger.log(
-    `JSON limit: ${maxBytes} bytes; PDF renders: ${concurrency} concurrent, ${queueSize} queued, ${queueTimeout} ms queue timeout.`,
+    `JSON limit: ${Number.isFinite(maxBytes) ? `${maxBytes} bytes` : 'unlimited'}; PDF renders: ${concurrency} concurrent, ${queueSize} queued, ${queueTimeout} ms queue timeout.`,
   );
 }
