@@ -59,6 +59,18 @@ expor o gerador.
 
 Instalacao unica:
 
+No Ubuntu 24.04, instale tambem as bibliotecas do Chrome e fontes:
+
+```bash
+sudo apt-get update &&
+sudo apt-get install -y --no-install-recommends \
+  libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libatspi2.0-0t64 \
+  libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 \
+  libpango-1.0-0 libcairo2 libasound2t64 fonts-liberation
+```
+
+Depois, instale e habilite a unidade:
+
 ```bash
 cd ~/cartazes/pdf
 sudo install -m 0644 deploy/cartazes-pdf.service /etc/systemd/system/
