@@ -48,6 +48,48 @@ $ npm run start:dev
 $ npm run start:prod
 ```
 
+## Deploy Linux com systemd
+
+Checkout de producao: `/home/suporte/cartazes/pdf`. O Node.js fica em
+`/home/suporte/cartazes/runtime/node-current/bin`. A unidade usa a porta 3000
+e o cache persistente `/home/suporte/cartazes/runtime/puppeteer`.
+Configuracoes opcionais ficam em `/home/suporte/cartazes/pdf.env`, fora do
+Git. Mantenha essa porta privada para o backend; o Nginx publico nao deve
+expor o gerador.
+
+Instalacao unica:
+
+```bash
+cd ~/cartazes/pdf
+sudo install -m 0644 deploy/cartazes-pdf.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now cartazes-pdf
+```
+
+Atualizacoes normais:
+
+```bash
+git -C ~/cartazes/pdf pull --ff-only &&
+sudo systemctl restart cartazes-pdf
+```
+
+`ExecStartPre` executa `deploy/prepare.sh` como `suporte`: instala dependencias
+Linux pelo lockfile quando os manifestos/Node mudam, instala o Chrome fixado
+pelo Puppeteer (reutilizando o cache quando presente), compila e verifica
+`dist/main.js`. DevDependencies sao necessarias para o build. A instalacao
+npm ignora scripts; o download do Chrome e executado explicitamente.
+Nao copie `node_modules` do Windows. Bibliotecas compartilhadas exigidas pelo
+Chrome precisam estar instaladas no Ubuntu antes da primeira conversao.
+
+O servico e habilitado no boot e reinicia em falhas, com limite de tentativas;
+nenhum pull e executado automaticamente. Um reboot com as mesmas dependencias
+e Chrome em cache nao precisa baixar pacotes. Falhas de instalacao/build
+impedem o inicio e ficam em `journalctl -u cartazes-pdf -n 40 --no-pager`.
+Um processo ativo nao comprova que o Chrome funciona: valide `POST /html-to-pdf`
+com HTML simples e confira uma resposta PDF valida.
+Alteracoes na unidade exigem reinstala-la e executar
+`sudo systemctl daemon-reload` antes do restart.
+
 ## Run tests
 
 ```bash

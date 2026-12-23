@@ -1,0 +1,28 @@
+[Unit]
+Description=Cartazes PDF generator
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=suporte
+WorkingDirectory=/home/suporte/cartazes/pdf
+Environment=HOME=/home/suporte
+Environment=PATH=/home/suporte/cartazes/runtime/node-current/bin:/usr/local/bin:/usr/bin:/bin
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=npm_config_cache=/home/suporte/cartazes/npm-cache
+Environment=PUPPETEER_CACHE_DIR=/home/suporte/cartazes/runtime/puppeteer
+EnvironmentFile=-/home/suporte/cartazes/pdf.env
+ExecStartPre=/bin/bash /home/suporte/cartazes/pdf/deploy/prepare.sh
+ExecStart=/home/suporte/cartazes/runtime/node-current/bin/node dist/main.js
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=600
+TimeoutStopSec=60
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target
