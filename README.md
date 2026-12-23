@@ -48,7 +48,69 @@ $ npm run start:dev
 $ npm run start:prod
 ```
 
-## Deploy Linux com systemd
+## Documentacao interativa (Swagger / OpenAPI)
+
+O servidor Node e a entrada Lambda registram a mesma documentacao:
+
+- Swagger UI: `http://localhost:3000/docs`
+- OpenAPI JSON: `http://localhost:3000/docs-json`
+- OpenAPI YAML: `http://localhost:3000/docs-yaml`
+
+Substitua a origem/porta pela URL do seu ambiente. A UI inclui todos os campos
+do corpo, tipos, obrigatoriedade, valores padrao, regras de tamanho/orientacao,
+margens, templates, exclusoes por pagina fisica, numeracao e textos laterais.
+Ha exemplos prontos para Nicolini, A3 horizontal, folha personalizada e
+Checklog, alem dos headers de download e respostas de erro.
+
+Use **Try it out** em `POST /html-to-pdf` para executar uma conversao real.
+O sucesso e **HTTP 201**, com `Content-Type: application/pdf` e o arquivo
+binario para download, nao um JSON. Erros 400, 401, 413, 415, 500 e 503 sao
+documentados em JSON. `GET /` continua retornando `Hello World!`; nao e
+uma verificacao do Chromium.
+
+Se `PDF_SERVICE_TOKEN` estiver definido, clique em **Authorize** e informe
+somente o valor do token: a UI acrescenta `Bearer` ao header. A especificacao
+reflete a exigencia de autenticacao do ambiente, sem incluir o segredo.
+Sem essa variavel, o endpoint continua sem autenticacao. A UI nao persiste
+a autorizacao entre recarregamentos. Consultar a documentacao nao exige token.
+Nao use tokens reais em exemplos ou compartilhe-os em capturas de tela.
+
+Os arquivos da interface sao servidos pelo proprio projeto, sem CDN nem
+validador externo. Na Lambda, o empacotamento precisa incluir as dependencias
+de runtime (incluindo os assets do Swagger), e o API Gateway/proxy deve
+encaminhar tambem `/docs`, seus assets em `/docs/*`, `/docs-json` e `/docs-yaml`.
+Os limites do API Gateway/Lambda continuam valendo para as conversoes.
+
+No Nicolini, mantenha o gerador privado: nao e necessario publicar sua porta
+nem criar um proxy publico no Nginx para consultar o Swagger. No terminal
+local, abra um tunel SSH e mantenha essa sessao aberta:
+
+```bash
+ssh -L 13000:127.0.0.1:3000 suporte@192.168.1.147
+```
+
+Depois, acesse `http://localhost:13000/docs` no navegador local.
+O deploy continua seguindo a secao abaixo; o restart instala as novas
+dependencias pelo lockfile e recompila no servidor.
+
+## Deploy Nicolini
+
+Este procedimento e exclusivo do ambiente Nicolini, com Ubuntu e systemd.
+O deploy do Checklog e separado; nao use os comandos abaixo nesse ambiente.
+
+### Conectar ao servidor
+
+No terminal do seu computador (por exemplo, PowerShell), execute:
+
+```bash
+ssh suporte@192.168.1.147
+```
+
+Informe a senha diretamente no terminal quando solicitada. Execute os comandos
+abaixo nessa sessao SSH, no servidor Ubuntu, nao no computador local.
+Ao terminar, use `exit` para encerrar a conexao.
+
+### Configuracao unica
 
 Checkout de producao: `/home/suporte/cartazes/pdf`. O Node.js fica em
 `/home/suporte/cartazes/runtime/node-current/bin`. A unidade usa a porta 3000
@@ -78,7 +140,9 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now cartazes-pdf
 ```
 
-Atualizacoes normais:
+### Atualizar o gerador de PDF
+
+Com o servidor ja configurado, execute na sessao SSH:
 
 ```bash
 git -C ~/cartazes/pdf pull --ff-only &&
@@ -101,6 +165,17 @@ Um processo ativo nao comprova que o Chrome funciona: valide `POST /html-to-pdf`
 com HTML simples e confira uma resposta PDF valida.
 Alteracoes na unidade exigem reinstala-la e executar
 `sudo systemctl daemon-reload` antes do restart.
+
+### Conferir o deploy
+
+```bash
+systemctl is-enabled cartazes-pdf
+systemctl is-active cartazes-pdf
+journalctl -u cartazes-pdf -n 40 --no-pager
+```
+
+Valide tambem uma impressao real pelo Cartazes Nicolini para conferir a
+integracao entre o backend e o gerador de PDF.
 
 ## Run tests
 
